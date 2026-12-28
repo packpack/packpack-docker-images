@@ -23,35 +23,41 @@ RUN if [ $(uname -m) == 'x86_64' ]; then \
         && sed -i 's,altarch/,centos/altarch/,g' /etc/yum.repos.d/*; \
     fi
 
+# Update metadata, install packages, clean metadata -- all in one RUN. This way
+# it stays in a single layer, so the clean at the end actually reduces the size
+# of the image.
+RUN <<EOF
+set -eux
+
 # Update repositories and installed packages to avoid of issues got at:
 #   https://github.com/tarantool/tarantool-qa/issues/60
-RUN yum update -v -y
+yum update -v -y
 
 # Enable extra repositories
-RUN yum -y install \
+yum -y install \
     wget \
     curl \
     pygpgme \
     yum-utils
-RUN yum -y install epel-release centos-release-scl centos-release-scl-rh
+yum -y install epel-release centos-release-scl centos-release-scl-rh
 
 # Set repos url to archive.kernel.org for SCLo repos
-RUN if [ $(uname -m) == 'x86_64' ]; then \
-        sed -i '/mirrorlist/d' /etc/yum.repos.d/* \
-        && sed -i 's,#baseurl=http://mirror.centos.org,baseurl=http://archive.kernel.org,g' /etc/yum.repos.d/CentOS-SCLo-scl* \
-        && sed -i 's,# baseurl=http://mirror.centos.org,baseurl=http://archive.kernel.org,g' /etc/yum.repos.d/CentOS-SCLo-scl* \
-        && sed -i 's,7/,7.9.2009/,g' /etc/yum.repos.d/CentOS-SCLo-scl*; \
-    elif [ $(uname -m) == 'aarch64' ]; then \
-        sed -i '/mirrorlist/d' /etc/yum.repos.d/* \
-        && sed -i 's,#baseurl=http://mirror.centos.org,baseurl=http://archive.kernel.org,g' /etc/yum.repos.d/* \
-        && sed -i 's,# baseurl=http://mirror.centos.org,baseurl=http://archive.kernel.org,g' /etc/yum.repos.d/* \
-        && sed -i 's,7/,7.9.2009/,g' /etc/yum.repos.d/* \
-        && sed -i 's,centos/,centos/altarch/,g' /etc/yum.repos.d/CentOS-SCLo-scl*; \
-    fi
+if [ $(uname -m) == 'x86_64' ]; then
+    sed -i '/mirrorlist/d' /etc/yum.repos.d/*
+    sed -i 's,#baseurl=http://mirror.centos.org,baseurl=http://archive.kernel.org,g' /etc/yum.repos.d/CentOS-SCLo-scl*
+    sed -i 's,# baseurl=http://mirror.centos.org,baseurl=http://archive.kernel.org,g' /etc/yum.repos.d/CentOS-SCLo-scl*
+    sed -i 's,7/,7.9.2009/,g' /etc/yum.repos.d/CentOS-SCLo-scl*
+elif [ $(uname -m) == 'aarch64' ]; then
+    sed -i '/mirrorlist/d' /etc/yum.repos.d/*
+    sed -i 's,#baseurl=http://mirror.centos.org,baseurl=http://archive.kernel.org,g' /etc/yum.repos.d/*
+    sed -i 's,# baseurl=http://mirror.centos.org,baseurl=http://archive.kernel.org,g' /etc/yum.repos.d/*
+    sed -i 's,7/,7.9.2009/,g' /etc/yum.repos.d/*
+    sed -i 's,centos/,centos/altarch/,g' /etc/yum.repos.d/CentOS-SCLo-scl*
+fi
 
 # Enable the packpack backports repository: dependencies for building and
 # testing that the distribution lacks or ships too old.
-RUN curl https://packpack.hb.vkcs.cloud/backports/el/7/packpack_backports.repo \
+curl https://packpack.hb.vkcs.cloud/backports/el/7/packpack_backports.repo \
     --fail \
     --silent \
     --show-error \
@@ -63,13 +69,17 @@ RUN curl https://packpack.hb.vkcs.cloud/backports/el/7/packpack_backports.repo \
 #
 # perl-core is required for building OpenSSL 3 (needed for tarantool static
 # build).
-RUN yum -y groupinstall 'Development Tools'
-RUN yum -y install \
+yum -y groupinstall 'Development Tools'
+yum -y install \
     ${DEVTOOLSET}-toolchain ${DEVTOOLSET}-binutils-devel \
     ${GIT} \
     cmake cmake28 cmake3 \
     sudo \
     perl-core
+
+# Cleanup YUM metadata and decrease image size
+yum clean all
+EOF
 
 # Fix missing locales
 RUN sudo localedef -i en_US -f UTF-8 en_US.UTF-8
@@ -117,6 +127,3 @@ RUN sed -e '/\[updates-source\]/,+6d' -i /etc/yum.repos.d/CentOS-Sources.repo
 
 # The same as above, but for the base-source repository.
 RUN sed -e '/\[base-source\]/,+6d' -i /etc/yum.repos.d/CentOS-Sources.repo
-
-# Cleanup YUM metadata and decrease image size
-RUN yum clean all
